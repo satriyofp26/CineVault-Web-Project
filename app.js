@@ -2,8 +2,46 @@
 
 const STORAGE_KEYS = {
   database: "cinevault.database.v1",
-  user: "cinevault.current-user.v1"
+  user: "cinevault.current-user.v1",
+  theme: "cinevault.theme.v1"
 };
+
+function getPreferredTheme() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.theme);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch (error) {
+    console.warn("Tidak dapat membaca preferensi tema:", error);
+  }
+  return "dark";
+}
+
+function applyTheme(theme) {
+  const activeTheme = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", activeTheme);
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute("content", activeTheme === "light" ? "#f3f5fd" : "#070812");
+  }
+
+  const toggleButton = document.querySelector("#theme-toggle");
+  if (toggleButton) {
+    const isLight = activeTheme === "light";
+    toggleButton.setAttribute("aria-label", isLight ? "Ganti ke mode gelap" : "Ganti ke mode terang");
+    toggleButton.innerHTML = isLight
+      ? '<span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Mode Gelap</span>'
+      : '<span class="theme-icon" aria-hidden="true">☀</span><span class="theme-label">Mode Terang</span>';
+  }
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.theme, activeTheme);
+  } catch (error) {
+    console.warn("Tidak dapat menyimpan preferensi tema:", error);
+  }
+}
+
+applyTheme(getPreferredTheme());
 
 const app = document.querySelector("#konten");
 const toastRegion = document.querySelector("#toast-region");
@@ -18,13 +56,12 @@ const money = new Intl.NumberFormat("id-ID", {
 let catalog = { films: [], genres: [], licenseTypes: [], seed: null };
 let database;
 let currentUserId = null;
-let currentRoute = "beranda";
+let currentRoute = "masuk";
 let catalogQuery = "";
 let catalogGenre = "";
 let carouselIndex = 0;
 let playerTimer = null;
 let rentalTimer = null;
-let toastTimer = null;
 let toastSequence = 0;
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -87,7 +124,6 @@ function showToast(message, kind = "success") {
 }
 
 function posterMarkup(film, extraClass = "") {
-  // Remote posters are optional: if one cannot load, the original CSS poster remains as fallback.
   const posterUrl = typeof film.poster_url === "string" && /^https:\/\/image\.tmdb\.org\/t\/p\/w500\//u.test(film.poster_url)
     ? film.poster_url
     : "";
@@ -100,7 +136,7 @@ function posterMarkup(film, extraClass = "") {
     <span class="poster-kicker">KARYA CINEVAULT</span>
     <span class="poster-orbit" aria-hidden="true"></span>
     <span class="poster-title">${escapeHTML(film.title)}</span>
-    <span class="poster-year">${escapeHTML(film.year)} · ILUSTRASI ORISINAL</span>
+    <span class="poster-year">${escapeHTML(film.year)} · POSTER FILM</span>
   </div>`;
 }
 
@@ -188,7 +224,7 @@ function homePage() {
           </div>
           <aside class="feature-side-panel" aria-label="Informasi lisensi film pilihan">
             <p class="eyebrow">PILIH CARA MENONTON</p>
-            <div class="side-panel-film"><span class="rating-stars">★ ${feature.rating.toFixed(1)}</span><span>${feature.rating_count} penilaian</span></div>
+            <div class="side-panel-film"><span class="rating-stars">★ ${feature.rating.toFixed(1)}</span><span>${feature.rating_count ? `${feature.rating_count} penilaian` : "Skor referensi"}</span></div>
             <p class="side-panel-title">${escapeHTML(feature.title)}</p>
             <div class="side-panel-price"><span>Sewa 48 jam</span><strong>${money.format(Math.round(feature.base_price * 0.12))}</strong></div>
             <div class="side-panel-price"><span>Lisensi permanen</span><strong>${money.format(feature.base_price)}</strong></div>
@@ -236,7 +272,7 @@ function catalogPage() {
     </section>
     <p class="inline-error" id="catalog-empty" ${filtered.length ? "hidden" : ""}>Film tidak ditemukan. Coba kata kunci atau genre lain.</p>
     <div class="film-grid" id="catalog-grid">${filtered.map((film) => filmCard(film)).join("")}</div>
-    <section class="catalog-note"><span class="note-icon" aria-hidden="true">i</span><p>Beberapa judul memakai poster film dari TMDB; judul lainnya menggunakan ilustrasi CSS generatif. Proyek ini tidak menyertakan video film.</p></section>
+    <section class="catalog-note"><span class="note-icon" aria-hidden="true">i</span><p>Poster film dalam katalog ini dimuat dari The Movie Database (TMDB). Proyek ini tidak menyertakan video film.</p></section>
   </div>`;
 }
 
@@ -255,7 +291,7 @@ function detailPage(filmId) {
       <div class="detail-main">
         <header class="detail-intro"><p class="eyebrow">FILM PILIHAN CINEVAULT <span class="detail-year">${film.year}</span></p>
         <h1>${escapeHTML(film.title)}</h1><p class="detail-tagline">${escapeHTML(film.tagline)}</p></header>
-        <div class="detail-rating"><span class="rating-stars">★ ${film.rating.toFixed(1)}</span><span>${film.rating_count} penilaian</span><span class="rating-divider">·</span><a href="#komunitas">Lihat ${reviews} ulasan</a></div>
+        <div class="detail-rating"><span class="rating-stars">★ ${film.rating.toFixed(1)}</span><span>${film.rating_count ? `${film.rating_count} penilaian` : "Skor referensi"}</span><span class="rating-divider">·</span><a href="#komunitas">Lihat ${reviews} ulasan</a></div>
         <div class="detail-tags">${filmGenreLabels(film.id)}<span class="tag">${escapeHTML(film.age_rating)}</span><span class="tag">${film.duration_minutes} menit</span></div>
         <div class="detail-facts"><div><span>SUTRADARA</span><strong>${escapeHTML(film.director)}</strong></div><div><span>TAHUN RILIS</span><strong>${film.year}</strong></div><div><span>DURASI</span><strong>${film.duration_minutes} menit</strong></div></div>
         <section class="purchase-panel" aria-labelledby="purchase-title"><div class="purchase-heading"><h2 id="purchase-title">Pilih cara menonton</h2><span>Tanpa langganan</span></div>${owns ? '<a class="button button--primary detail-play" href="#player/' + encodeURIComponent(film.id) + '">▶ &nbsp;Tonton dari Library</a>' : `<div class="purchase-options">${licenseTypes}</div>`}<p class="purchase-footnote">Pembayaran simulasi untuk keperluan demonstrasi. Tidak ada transaksi nyata.</p></section>
@@ -403,7 +439,7 @@ function aboutPage() {
     <section class="about-intro"><div class="about-monogram" aria-hidden="true"><span class="brand-mark"><span></span><span></span><span></span></span></div><div><p class="eyebrow">MENONTON DENGAN CARA KAMU</p><h2>Lebih bebas memilih.<br>Tanpa terikat langganan.</h2><p>CineVault membuat pengalaman memilih film terasa lebih sederhana. Jelajahi katalog, lihat informasi dan harga dengan jelas, lalu pilih lisensi permanen atau sewa selama 48 jam. Kamu juga bisa menyimpan film favorit dan mengelola koleksi dari satu tempat.</p></div></section>
     <section class="about-values"><article><span>01</span><h3>Harga transparan</h3><p>Lihat pilihan lisensi dan harganya sebelum menentukan film yang ingin kamu nikmati.</p></article><article><span>02</span><h3>Akses fleksibel</h3><p>Pilih lisensi permanen atau sewa 48 jam sesuai kebutuhanmu, tanpa paket bulanan.</p></article><article><span>03</span><h3>Koleksi teratur</h3><p>Simpan film favorit, temukan kembali koleksimu di Library, dan berbagi ulasan dengan komunitas.</p></article></section>
     <section class="about-spec"><div><p class="eyebrow">KENAPA CINEVAULT?</p><h2>Lebih fleksibel,<br>lebih praktis.</h2></div><ul><li><span>01</span>Tanpa biaya langganan bulanan</li><li><span>02</span>Pilihan beli atau sewa yang jelas</li><li><span>03</span>Harga terlihat sejak awal</li><li><span>04</span>Favorit dan koleksi tersimpan rapi</li><li><span>05</span>Ulasan komunitas untuk menemukan cerita baru</li></ul></section>
-    <p class="credits-note"><strong>Kredit visual:</strong> poster Interstellar, Spider-Man: Into the Spider-Verse, dan Your Name dimuat dari CDN The Movie Database (TMDB). Judul lainnya menggunakan ilustrasi grafis orisinal sebagai visual katalog.</p>
+    <p class="credits-note"><strong>Kredit visual:</strong> Poster seluruh judul film dalam katalog dimuat dari CDN The Movie Database (TMDB).</p>
   </div>`;
 }
 
@@ -435,14 +471,10 @@ function notFoundPage() {
   return `<div class="page-content">${pageHeader("CERITA TIDAK DITEMUKAN", "Halaman ini belum ada.", "Mungkin ceritanya sudah dipindahkan. Mari temukan yang lain.")}<section class="empty-state"><a class="button button--primary" href="#beranda">Kembali ke Beranda</a></section></div>`;
 }
 
-function authRequiredPage() {
-  return `<div class="page-content">${pageHeader("RUANG PRIBADI", "Masuk untuk melanjutkan.", "Library, daftar favorit, dan ulasanmu disimpan pada akun CineVault di browser ini.")}<section class="empty-state"><a class="button button--primary" href="#masuk">Masuk ke CineVault</a><a class="text-link" href="#daftar">Belum punya akun? Daftar gratis.</a></section></div>`;
-}
-
 function routeInfo() {
   const route = location.hash.slice(1);
   const [path, query = ""] = route.split("?");
-  if (!path) return { name: "beranda" };
+  if (!path) return { name: activeUser() ? "beranda" : "masuk" };
   const [name, id] = path.split("/");
   const params = new URLSearchParams(query);
   return { name, id: id ? decodeURIComponent(id) : null, params };
@@ -469,26 +501,37 @@ function updateChrome() {
 function render({ focusMain = false } = {}) {
   window.clearInterval(playerTimer);
   window.clearInterval(rentalTimer);
-  const { name, id, params } = routeInfo();
+  let { name, id, params } = routeInfo();
+
+  // Wajib masuk terlebih dahulu sebelum mengakses halaman lain (kecuali daftar & tentang)
+  const publicRoutes = ["masuk", "daftar", "tentang"];
+  if (!activeUser() && !publicRoutes.includes(name)) {
+    name = "masuk";
+    if (location.hash !== "#masuk") {
+      history.replaceState(null, "", "#masuk");
+    }
+  } else if (activeUser() && (name === "masuk" || name === "daftar")) {
+    name = "beranda";
+    history.replaceState(null, "", "#beranda");
+  }
+
   currentRoute = name;
   if (name === "katalog" && params?.has("q")) catalogQuery = params.get("q") || "";
-  if (["library", "wishlist", "komunitas"].includes(name) && !activeUser()) {
-    app.innerHTML = authRequiredPage();
-  } else {
-    switch (name) {
-      case "beranda": app.innerHTML = homePage(); break;
-      case "katalog": app.innerHTML = catalogPage(); break;
-      case "film": app.innerHTML = detailPage(id); break;
-      case "library": app.innerHTML = libraryPage(); rentalTimer = window.setInterval(updateCountdowns, 1000); break;
-      case "wishlist": app.innerHTML = wishlistPage(); break;
-      case "komunitas": app.innerHTML = communityPage(); break;
-      case "tentang": app.innerHTML = aboutPage(); break;
-      case "masuk": app.innerHTML = loginPage(); break;
-      case "daftar": app.innerHTML = registerPage(); break;
-      case "player": app.innerHTML = playerPage(id); setupPlayer(id); break;
-      default: app.innerHTML = notFoundPage();
-    }
+
+  switch (name) {
+    case "beranda": app.innerHTML = homePage(); break;
+    case "katalog": app.innerHTML = catalogPage(); break;
+    case "film": app.innerHTML = detailPage(id); break;
+    case "library": app.innerHTML = libraryPage(); rentalTimer = window.setInterval(updateCountdowns, 1000); break;
+    case "wishlist": app.innerHTML = wishlistPage(); break;
+    case "komunitas": app.innerHTML = communityPage(); break;
+    case "tentang": app.innerHTML = aboutPage(); break;
+    case "masuk": app.innerHTML = loginPage(); break;
+    case "daftar": app.innerHTML = registerPage(); break;
+    case "player": app.innerHTML = playerPage(id); setupPlayer(id); break;
+    default: app.innerHTML = notFoundPage();
   }
+
   updateChrome();
   const globalSearch = document.querySelector("#search-input");
   if (globalSearch && currentRoute === "katalog" && catalogQuery) globalSearch.value = catalogQuery;
@@ -522,7 +565,6 @@ function updateCountdowns() {
   });
   if (licenseExpired) updateLibrarySummary();
 }
-
 
 function updateLibrarySummary() {
   const licenses = getUserLicenses();
@@ -865,7 +907,7 @@ function logoutCurrentUser() {
     localStorage.removeItem(STORAGE_KEYS.user);
     currentUserId = null;
     showToast("Kamu sudah keluar dari akun.");
-    if (location.hash !== "#beranda") location.hash = "#beranda";
+    if (location.hash !== "#masuk") location.hash = "#masuk";
     else render();
   } catch (error) {
     console.error("CineVault gagal menghapus sesi lokal.", error);
@@ -937,6 +979,11 @@ document.addEventListener("submit", (event) => {
   if (!(form instanceof HTMLFormElement)) return;
   if (form.id === "global-search") {
     event.preventDefault();
+    if (!activeUser()) {
+      showToast("Silakan masuk terlebih dahulu untuk mencari film.", "error");
+      location.hash = "#masuk";
+      return;
+    }
     catalogQuery = document.querySelector("#search-input").value.trim();
     catalogGenre = "";
     location.hash = `#katalog?q=${encodeURIComponent(catalogQuery)}`;
@@ -983,6 +1030,11 @@ document.addEventListener("input", (event) => {
       writeWatchHistory(film.id, playerPosition);
     }
   }
+});
+
+document.querySelector("#theme-toggle")?.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme");
+  applyTheme(current === "light" ? "dark" : "light");
 });
 
 document.querySelector("#mobile-menu").addEventListener("click", () => toggleMobileNavigation());
@@ -1038,7 +1090,6 @@ async function initialize() {
     app.innerHTML = `<section class="data-error"><span aria-hidden="true">!</span><h1>Penyimpanan lokal tidak dapat diakses.</h1><p>${escapeHTML(error.message)}</p><p>Aktifkan penyimpanan situs pada browser agar akun dan lisensi dapat digunakan.</p></section>`;
     return;
   }
-  const freshInstall = !savedDatabase;
   if (savedDatabase) {
     try {
       database = JSON.parse(savedDatabase);
@@ -1062,7 +1113,6 @@ async function initialize() {
     }
   } else {
     database = clone(catalog.seed);
-    // Demo rentals begin one hour into a fresh 48-hour window on the first visit.
     const seedNow = Date.now();
     for (const license of database.user_licenses) {
       const type = licenseTypeById(license.license_type_id);
@@ -1079,20 +1129,15 @@ async function initialize() {
     }
   }
   try {
-    currentUserId = localStorage.getItem(STORAGE_KEYS.user) || (freshInstall ? "pengguna-demo" : null);
+    currentUserId = localStorage.getItem(STORAGE_KEYS.user) || null;
   } catch (error) {
     console.error("CineVault tidak dapat membaca sesi lokal.", error);
     app.innerHTML = `<section class="data-error"><span aria-hidden="true">!</span><h1>Sesi akun tidak dapat dibaca.</h1><p>${escapeHTML(error.message)}</p><p>Aktifkan penyimpanan situs agar akun dan lisensi dapat digunakan.</p></section>`;
     return;
   }
-  if (!database.users.some((user) => user.id === currentUserId)) currentUserId = null;
-  if (freshInstall && currentUserId) {
-    try {
-      localStorage.setItem(STORAGE_KEYS.user, currentUserId);
-    } catch (error) {
-      console.error("CineVault gagal memulai sesi demo.", error);
-      showToast("Sesi demo tidak tersimpan; akun dapat digunakan selama halaman ini terbuka.", "error");
-    }
+  if (!database.users.some((user) => user.id === currentUserId)) {
+    currentUserId = null;
+    localStorage.removeItem(STORAGE_KEYS.user);
   }
   render();
 }
